@@ -236,6 +236,11 @@ USER appuser
 
 # Copy the virtual environment from builder
 COPY --from=builder /opt/venv /opt/venv
+# Keep Silero's torch.hub cache OUTSIDE /app/models: that path is a host volume
+# mount in production, which both shadows the baked cache and is not writable by
+# appuser (torch.hub.set_dir fails, so the backend never initializes).
+COPY --from=builder --chown=appuser:appuser /opt/silero-cache /opt/silero-cache
+# Kept for setups that reference the model under /app/models.
 COPY --from=builder --chown=appuser:appuser /opt/silero-cache /app/models/tts/silero
 
 # Copy application source code

@@ -154,7 +154,7 @@ jobs:
             set_env SILERO_SPEAKER baya
             set_env SILERO_SAMPLE_RATE 8000
             set_env SILERO_DIRECT_MULAW 1
-            set_env SILERO_MODEL_PATH /app/models/tts/silero
+            set_env SILERO_MODEL_PATH /opt/silero-cache
             set_env LOCAL_STT_MODEL_PATH /app/models/stt/vosk-model-small-ru-0.22
             # Piper stays configured as the fallback voice (see the check below).
             set_env LOCAL_TTS_MODEL_PATH /app/models/tts/ru_RU-irina-medium/ru_RU-irina-medium.onnx
@@ -235,6 +235,7 @@ jobs:
               echo 'Silero TTS ready'
             else
               echo 'WARN Silero did not load -> falling back to Piper'
+              docker compose -f prod/docker-compose.yml logs --no-color --tail 40 local_ai_server || true
               set_env LOCAL_TTS_BACKEND piper
               docker compose -f prod/docker-compose.yml up -d --force-recreate local_ai_server
             fi
