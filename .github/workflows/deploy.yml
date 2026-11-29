@@ -74,6 +74,7 @@ jobs:
     timeout-minutes: 60
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
     steps:
       - name: Deploy over SSH
         uses: appleboy/ssh-action@v1.2.0
@@ -82,7 +83,7 @@ jobs:
           username: ${{ secrets.SERVER_USER }}
           password: ${{ secrets.SERVER_PASSWORD }}
           port: ${{ secrets.SERVER_PORT }}
-          envs: PROD_ENV,GITHUB_TOKEN,GITHUB_ACTOR
+          envs: PROD_ENV,GITHUB_TOKEN,GITHUB_ACTOR,GOOGLE_API_KEY
           script: |
             set -e
             export DEBIAN_FRONTEND=noninteractive
@@ -148,6 +149,27 @@ jobs:
             set_env LOCAL_STT_MODEL_PATH /app/models/stt/vosk-model-small-ru-0.22
             set_env LOCAL_TTS_MODEL_PATH /app/models/tts/ru_RU-irina-medium/ru_RU-irina-medium.onnx
             set_env LOCAL_TTS_PHRASE_CACHE_ENABLED true
+
+            echo '== Gemini Live speech-to-speech route =='
+            # Key lives in the CI secret, never in the repo. The route is only
+            # switched on when this host can actually reach Google: from some
+            # networks the Live endpoint is blocked, and a broken full-agent
+            # provider drops calls, unlike the cascaded fallback.
+            if [ -n "$GOOGLE_API_KEY" ]; then
+              set_env GOOGLE_API_KEY "$GOOGLE_API_KEY"
+              if curl -sf -m 10 -o /dev/null \
+                   "https://generativelanguage.googleapis.com/v1beta/models?key=$GOOGLE_API_KEY"; then
+                set_env GOOGLE_LIVE_MODEL gemini-3.8-live
+                set_env MCA_VOICE_PROVIDER google_live
+                echo 'google reachable -> MCA_VOICE_PROVIDER=google_live'
+              else
+                set_env MCA_VOICE_PROVIDER ""
+                echo 'WARN google unreachable from this host -> cascaded pipeline'
+              fi
+            else
+              set_env MCA_VOICE_PROVIDER ""
+              echo 'WARN GOOGLE_API_KEY secret is empty -> cascaded pipeline'
+            fi
 
             echo '== ensure local STT/TTS models (idempotent, non-fatal) =='
             MODELS="$ROOT/MCA-phone/prod/models"

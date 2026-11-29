@@ -172,6 +172,30 @@ logger = get_logger(__name__)
 class _PipelinePlaybackInterrupted(RuntimeError):
     """The caller interrupted a pipeline stream while its producer was backpressured."""
 
+
+# Spoken text must never contain backend identifiers. A tool-less spoken round
+# can still echo a call as literal text ("mca_save_facts({\"desired_deadline\":
+# ...})" — measured on gemini-2.5-flash), and the TTS then reads English
+# identifiers and JSON aloud. Cut the fragment at the first service token.
+_SPOKEN_SERVICE_TOKEN_RE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
+_SPOKEN_JSON_START_RE = re.compile(r"[{\[]")
+
+
+def _spoken_text_only(text: str) -> str:
+    """Strip tool-call syntax, JSON and snake_case identifiers from spoken text."""
+    if not text:
+        return ""
+    cut: Optional[int] = None
+    for match in (
+        _SPOKEN_SERVICE_TOKEN_RE.search(text),
+        _SPOKEN_JSON_START_RE.search(text),
+    ):
+        if match and (cut is None or match.start() < cut):
+            cut = match.start()
+    if cut is not None:
+        text = text[:cut]
+    return text.strip(" \t\r\n-—–:;,«»\"'")
+
 # Modular STT uses one canonical, headerless audio bus. Transport-specific
 # audio is converted to this format before it enters the pipeline queue.
 PIPELINE_STT_SAMPLE_RATE_HZ = 16000
@@ -17313,6 +17337,9 @@ class Engine:
 
                             async def _speak(fragment: str) -> None:
                                 """Send one text fragment to the voice."""
+                                fragment = _spoken_text_only(fragment)
+                                if not fragment:
+                                    return
                                 if text_q is not None:
                                     await text_q.put(fragment)
                                     # Give the consumer a chance to fail, then surface
