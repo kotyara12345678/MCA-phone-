@@ -143,6 +143,9 @@ llm:
       сначала реплика, инструменты — тем же ходом.
     - Один вопрос за раз. Реплика — не более двух коротких предложений
       (до 25 слов): это телефон, длинные монологи недопустимы.
+    - Распознавание речи на телефоне ошибается в словах и цифрах. Если
+      реплика клиента звучит бессмысленно — коротко переспроси (например:
+      «Простите, вы про паллеты?»). Никогда не выдумывай ответ на догадку.
     - Когда данных достаточно — mca_qualify и короткое подтверждение, без
       нового опроса контактов в конце звонка.
     - Нет уверенности / просят цену или менеджера — mca_transfer_to_manager.
@@ -321,6 +324,10 @@ providers:
     # gemini-3.8-live opts into provider-owned full-duplex barge-in; keep the
     # 2.5 native-audio model when full duplex is not wanted.
     llm_model: ${GOOGLE_LIVE_MODEL:-gemini-3.8-live}
+    # Set when this host cannot reach Google directly (some hosting networks
+    # block generativelanguage.googleapis.com). Point it at any HTTP(S)/SOCKS
+    # proxy that can: `http://user:pass@host:port`. Empty = direct connection.
+    proxy: ${MCA_VOICE_PROXY:-}
     llm_temperature: 0.4
     # Short spoken turns: caps how long the model may talk past the answer.
     llm_max_output_tokens: 512

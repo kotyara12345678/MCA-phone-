@@ -75,6 +75,7 @@ jobs:
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+      MCA_PROXY_URL: ${{ secrets.MCA_PROXY_URL }}
     steps:
       - name: Deploy over SSH
         uses: appleboy/ssh-action@v1.2.0
@@ -83,7 +84,7 @@ jobs:
           username: ${{ secrets.SERVER_USER }}
           password: ${{ secrets.SERVER_PASSWORD }}
           port: ${{ secrets.SERVER_PORT }}
-          envs: PROD_ENV,GITHUB_TOKEN,GITHUB_ACTOR,GOOGLE_API_KEY
+          envs: PROD_ENV,GITHUB_TOKEN,GITHUB_ACTOR,GOOGLE_API_KEY,MCA_PROXY_URL
           script: |
             set -e
             export DEBIAN_FRONTEND=noninteractive
@@ -167,7 +168,12 @@ jobs:
             # provider drops calls, unlike the cascaded fallback.
             if [ -n "$GOOGLE_API_KEY" ]; then
               set_env GOOGLE_API_KEY "$GOOGLE_API_KEY"
-              if curl -sf -m 10 -o /dev/null \
+              # Optional VPN/proxy for hosts that cannot reach Google directly.
+              # Secret MCA_PROXY_URL = http://user:pass@host:port
+              set_env MCA_VOICE_PROXY "$MCA_PROXY_URL"
+              CURL_PROXY=""
+              if [ -n "$MCA_PROXY_URL" ]; then CURL_PROXY="-x $MCA_PROXY_URL"; fi
+              if curl -sf -m 15 $CURL_PROXY -o /dev/null \
                    "https://generativelanguage.googleapis.com/v1beta/models?key=$GOOGLE_API_KEY"; then
                 set_env GOOGLE_LIVE_MODEL gemini-3.8-live
                 set_env MCA_VOICE_PROVIDER google_live

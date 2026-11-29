@@ -17429,7 +17429,22 @@ class Engine:
                             try:
                                 _latm = get_latency_metrics()
                                 _latm.mark(call_id, EV_TURN_END)
-                                _latm.finish_turn(call_id)
+                                _turn_latency = _latm.finish_turn(call_id) or {}
+                                # One line per spoken turn: this is the only place
+                                # the real end-of-speech → first-audio breakdown is
+                                # observable on a live call (`docker logs`).
+                                logger.info(
+                                    "Turn latency",
+                                    call_id=call_id,
+                                    stt_ms=_turn_latency.get("stt_latency_ms"),
+                                    llm_ttft_ms=_turn_latency.get("llm_ttft_ms"),
+                                    first_sentence_ms=_turn_latency.get("first_sentence_ms"),
+                                    tts_ttfa_ms=_turn_latency.get("tts_ttfa_ms"),
+                                    first_audio_ms=_turn_latency.get(
+                                        "end_of_speech_to_first_audio_ms"
+                                    ),
+                                    full_turn_ms=_turn_latency.get("full_turn_ms"),
+                                )
                             except Exception:
                                 pass
 

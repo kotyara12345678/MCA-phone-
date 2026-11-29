@@ -944,18 +944,33 @@ class GoogleLiveProvider(AIProviderInterface):
             )
             ws_url = f"{endpoint}?key={api_key}"
 
+        # Optional proxy: on networks where the Live endpoint is blocked, route the
+        # WebSocket through a reachable one (config `proxy:` or MCA_VOICE_PROXY).
+        proxy = str(
+            getattr(self.config, "proxy", None)
+            or os.getenv("MCA_VOICE_PROXY", "")
+            or os.getenv("GOOGLE_LIVE_PROXY", "")
+        ).strip()
+        connect_kwargs: Dict[str, Any] = {
+            "additional_headers": ws_extra_headers,
+            "subprotocols": ["gemini-live"],
+            "max_size": 10 * 1024 * 1024,  # 10MB max message size
+            # Disable library-level ping frames. We implement our own keepalive behavior
+            # in `_keepalive_loop()` and have seen 1008 closes correlated with ping activity.
+            "ping_interval": None,
+            "ping_timeout": None,
+        }
+        if proxy:
+            connect_kwargs["proxy"] = proxy
+            logger.info(
+                "Google Live connecting through proxy",
+                call_id=call_id,
+                proxy_host=(proxy.rsplit("@", 1)[-1]),
+            )
+
         try:
             # Establish WebSocket connection
-            self.websocket = await websockets.connect(
-                ws_url,
-                additional_headers=ws_extra_headers,
-                subprotocols=["gemini-live"],
-                max_size=10 * 1024 * 1024,  # 10MB max message size
-                # Disable library-level ping frames. We implement our own keepalive behavior
-                # in `_keepalive_loop()` and have seen 1008 closes correlated with ping activity.
-                ping_interval=None,
-                ping_timeout=None,
-            )
+            self.websocket = await websockets.connect(ws_url, **connect_kwargs)
 
             _GOOGLE_LIVE_SESSIONS.inc()
             self._session_gauge_incremented = True

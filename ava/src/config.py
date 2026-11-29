@@ -579,6 +579,12 @@ class GoogleProviderConfig(BaseModel):
     websocket_endpoint: str = Field(
         default="wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
     )
+    # Optional HTTP(S) proxy for the Live WebSocket. Some hosting networks cannot
+    # reach generativelanguage.googleapis.com directly; with a proxy set here (or
+    # via MCA_VOICE_PROXY) the speech-to-speech route still works.
+    # Format: http://user:pass@host:port (socks5:// needs python-socks).
+    # Empty = connect directly.
+    proxy: Optional[str] = Field(default=None)
     # Deprecated compatibility field; ignored by terminal audio drain.
     farewell_hangup_delay_sec: Optional[float] = Field(
         default=None,

@@ -1,0 +1,39 @@
+name: Voice turn latency
+
+# On-demand diagnostics for the voice channel: prints the per-turn latency
+# breakdown the engine logs after every spoken reply ("Turn latency" — end of
+# caller speech → first audio → end of turn). Read-only: no rebuild, no restart.
+on:
+  workflow_dispatch:
+    inputs:
+      lines:
+        description: "How many log lines to scan"
+        required: false
+        default: "2000"
+
+permissions:
+  contents: read
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Read engine log over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          password: ${{ secrets.SERVER_PASSWORD }}
+          port: ${{ secrets.SERVER_PORT }}
+          script_stop: false
+          script: |
+            echo '== containers =='
+            docker ps --format '{{.Names}}\t{{.Status}}' | head -20
+            echo
+            echo '== turn latency (newest last) =='
+            docker logs --tail "${{ inputs.lines }}" ai_engine 2>&1 | grep -i 'turn latency' | tail -40 || echo 'no "Turn latency" lines yet'
+            echo
+            echo '== voice route / tts backend =='
+            docker logs --tail "${{ inputs.lines }}" ai_engine 2>&1 | grep -iE 'google live|cascaded|voice provider|provider=' | tail -20 || true
+            docker logs --tail "${{ inputs.lines }}" local_ai_server 2>&1 | grep -iE 'tts backend|stt backend|silero' | tail -20 || true
