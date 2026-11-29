@@ -605,8 +605,8 @@ speak-first. Ключ: `prod/.env` / `POLZA_API_KEY`, секреты не печ
 Tool-поведение (прод-форма, 4–6 прогонов): gemini-2.5-flash — 6/6 вызывает
 инструменты (надёжнее всех); gpt-4.1-mini/mistral/qwen — почти не вызывают;
 gpt-4o-mini — только tool-only. Опция `speak_first_model` в движке сохранена
-(можно переключить реплику на другую модель, не трогая tool-раунд), но в
-конфиге не используется.
+(можно переключить реплику на другую модель, не трогая tool-раунд); в раунде 5
+он включён — см. §14.2.
 
 ### 13.4 Решение: speak_first (`llm.speak_first` + `speak_first_model`)
 
@@ -614,8 +614,8 @@ gpt-4o-mini — только tool-only. Опция `speak_first_model` в дви
 
 1. Критический стриминговый раунд уходит **без схем инструментов** — модель
    всегда отвечает текстом, TTS стартует после одного раунда. Опционально
-   `speak_first_model` подменяет модель только этого раунда (в конфиге не
-   используется: gemini быстрее всех и без подмены).
+   `speak_first_model` подменяет модель только этого раунда (с раунда 5 включён:
+   реплика идёт на yandexgpt-5.1-pro — §14.2).
 2. Tool-раунд (с схемами, `google/gemini-2.5-flash`, нестриминговый)
    запускается **параллельно** с тем же диалогом; его tool-вызовы исполняются
    сразу после того, как реплика отстримлена (`_pipeline_speak_first_tool_round`).
@@ -662,3 +662,112 @@ realtime-аудио вместо текстового chat/completions. Скво
 SIP-звонке (`end_of_speech_to_first_audio_ms`, p50/p95 из §4) обязателен:
 цифры выше — замеры шлюза, не телефонной линии. Все замеры раунда 4 сохранены
 в `bench/results_round4.json` и `bench/results_round4_head2head.json`.
+
+## 14. Раунд 5 (2026-11-14): модель реплики, RU-модели каскада и маршрут Gemini Live
+
+### 14.1 Шлюз Polza замедлился вдвое
+
+Повторный замер `bench/bench_prod_shape.py` (прод-форма промпта, 18 сообщений,
+без схем инструментов) показал, что за три недели шлюз стал примерно в 2 раза
+медленнее: у `google/gemini-2.5-flash` первое предложение p50 **2.17 с**
+(было 1.84 с в §13.3), p95 **3.58 с**. Вывод раунда 4 («хвост ограничен p95
+шлюза») остаётся верным, но сам бюджет вырос: HTTP-путь LLM физически не
+укладывается в 1 с даже без Vosk и TTS.
+
+### 14.2 Выбор модели для реплики
+
+Охота за самой быстрой моделью, 4–5 прогонов на модель, те же прод-промпт и
+отсутствие инструментов (`bench/results_2026-11-14.json`):
+
+| модель | TTFT p50 | первое предложение p50 | p95 TTFT | заметки |
+|---|---|---|---|---|
+| **yandex/yandexgpt-5.1-pro** | 1.75 с | **1.84 с** | 2.45 с | чистый русский текст |
+| yandex/yandexgpt-5-pro | 1.81 с | 1.85 с | 1.96 с | ровный хвост |
+| yandex/yandexgpt-5-lite | 1.73 с | 2.26 с | 4.26 с | рваная первая фраза |
+| yandex/aliceai-llm | 1.95 с | 2.27 с | 2.52 с | — |
+| google/gemini-2.5-flash | 2.04 с | 2.66 с | 2.13 с | вернул `mca_save_facts(...)` **текстом** |
+| qwen/qwen3.8-flash, minimax-m3.1-flash, glm-5.3-flashx, step-3.7-flash | — | нет реплики | — | непригодны |
+
+Решение: `speak_first_model: yandex/yandexgpt-5.1-pro` — реплика уходит на
+самую быструю RU-модель, а `chat_model` остаётся `google/gemini-2.5-flash`,
+потому что только он стабильно отдаёт структурные вызовы `mca_*` в tool-раунде.
+Ключевое свойство схемы `speak_first` (§13.4) в том, что раунд реплики не несёт
+схем инструментов, — поэтому модель без function calling там допустима.
+
+Ожидаемый ход каскада: `0.4 (aggregation) + 1.84 (первая фраза) + 0.25 (Piper)
+≈ 2.4–2.7 с` вместо 2.7–2.9 с.
+
+### 14.3 Компоненты каскада, которые не на критическом пути
+
+В `providers.openai_stt` / `providers.openai_tts` (адаптеры Polza, включаются
+только при явном `AI_PROVIDER=openai_*`, по умолчанию маршрут — `mca_hybrid` на
+локальных Vosk/Piper):
+
+- `stt_model: ${POLZA_STT_MODEL:-ai-sage/gigaam-v3}` — RU-native модель, лучше
+  держит узкополосную телефонную речь на коротких репликах, чем Whisper.
+- `voice: ${POLZA_TTS_VOICE:-Kore}` — Gemini TTS по-русски: естественная
+  интонация и корректное произношение аббревиатуры MCA.
+
+### 14.4 Маршрут Gemini Live (speech-to-speech)
+
+Добавлен `providers.google_live` (`type: full`, `continuous_input`) и
+переключение маршрута **только через env**, без правки YAML:
+
+```yaml
+contexts.mca:
+  pipeline: ${MCA_VOICE_PIPELINE:-mca_hybrid}
+  provider: ${MCA_VOICE_PROVIDER:-}
+```
+
+- `MCA_VOICE_PROVIDER` пустой → каскад Vosk → Polza LLM → Piper (текущее
+  поведение, ничего не меняется: пустая подстановка даёт `provider: null`, а
+  движок трактует это так же, как отсутствие ключа).
+- `MCA_VOICE_PROVIDER=google_live` → монолитный провайдер: один WebSocket,
+  аудио вызывающего уходит в модель, аудио ответа возвращается. Нет запроса
+  STT, нет текстового раунда, нет запроса TTS и нет окна агрегации.
+- Приоритет в движке (`engine.py`): `AI_PROVIDER` канала → `contexts.<ctx>.provider`
+  → `default_provider`; выбранный монолитный провайдер пишется в сессию, чтобы
+  дефолт пайплайна его не перебил. Промпт агента (`llm.prompt`) подставляется в
+  `instructions` провайдера при старте звонка (`_apply_*` overrides), greeting
+  берётся из блока провайдера, инструменты — из `in_call_http_tools` контекста.
+
+Аудио-границы: телефон `ulaw 8 кГц` → провайдер `PCM16 16 кГц`; ответ провайдера
+`PCM16 24 кГц` → `ulaw 8 кГц` для Asterisk. Turn-taking: `vad_silence_duration_ms`
+350 мс (дефолт движка — 500), чувствительность VAD высокая с обеих сторон.
+Транскрипты включены — они нужны для `mca_finish_call` и истории звонков в
+админке.
+
+Переменные окружения (имена обязаны совпадать с `${GOOGLE_LIVE_*}` в YAML):
+
+```
+MCA_VOICE_PROVIDER=google_live
+GOOGLE_API_KEY=...          # ключ Gemini API
+#GOOGLE_LIVE_MODEL=gemini-2.5-flash-native-audio-latest
+#GOOGLE_LIVE_VOICE=Aoede
+#GOOGLE_LIVE_VAD_SILENCE_MS=350
+```
+
+`gemini-3.8-live` — полно-дуплексный barge-in (модель слышит вызывающего, пока
+говорит); `gemini-2.5-flash-native-audio` полагается на энергетический гейт
+движка. `prod/docker-compose.yml` передаёт `.env` в `ai_engine` целиком, а
+deploy-шаг пишет `.env` из секрета `PROD_ENV` — значит `GOOGLE_API_KEY` и
+`MCA_VOICE_PROVIDER` должны быть в этом секрете, иначе маршрут останется
+каскадным.
+
+### 14.5 Что проверено, а что нет
+
+Проверено на этой машине (Windows, без Asterisk и без ключей):
+
+- `prod/ai-agent.yaml` парсится с подстановкой env; `load_config()` из AVA
+  принимает конфиг в обоих режимах — ошибок валидации по `providers.google_live`
+  и `contexts.mca` нет (единственные ошибки — отсутствующие `ASTERISK_USERNAME` /
+  `ASTERISK_PASSWORD` в env; на неизменённом конфиге они те же);
+- подстановка `GOOGLE_LIVE_MODEL` / `GOOGLE_LIVE_VOICE` /
+  `GOOGLE_LIVE_VAD_SILENCE_MS` действительно меняет значения провайдера;
+- `MCA_VOICE_PROVIDER=google_live` даёт `contexts.mca.provider = google_live`,
+  пустое значение — `provider: null` (каскад).
+
+Не проверено: живой звонок через Gemini Live (нужны `GOOGLE_API_KEY`, Asterisk и
+SIP-плечо) — сквозной `end_of_speech_to_first_audio_ms` из §4 на этом маршруте
+ещё не снят. Прогноз <1 с взят из архитектуры (один WS-хоп), а не из замера, и
+должен быть подтверждён на линии до переключения продакшена.

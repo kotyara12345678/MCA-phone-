@@ -135,6 +135,9 @@ services:
       - ./data:/app/data
     environment:
       - PYTHONUNBUFFERED=1
+      # Russian Piper voice. Without it the server falls back to the baked-in
+      # en_US-lessac model and speaks Russian text with an English voice.
+      - LOCAL_TTS_MODEL_PATH=${LOCAL_TTS_MODEL_PATH:-/app/models/tts/ru_RU-irina-medium/ru_RU-irina-medium.onnx}
     tty: true
     stdin_open: true
     restart: unless-stopped

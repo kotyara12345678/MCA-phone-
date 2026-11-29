@@ -1,0 +1,212 @@
+{
+  "date": "2026-11-14",
+  "base_url": "https://polza.ai/api/v1",
+  "shape": "production prompt (18 messages, persona + CRM block) via bench/bench_prod_shape.py",
+  "note": "Same script/model list as 2026-10-26; the gateway is ~2x slower today (gemini-2.5-flash first-sentence p50 1835ms -> 2173ms), so the HTTP LLM path cannot serve a 1s voice budget. Speech-to-speech is required.",
+  "spoken_round_no_tools_runs5": [
+    {
+      "model": "google/gemini-2.5-flash",
+      "ttft_p50_ms": 1904.0,
+      "ttft_p95_ms": 3582.8,
+      "first_sentence_p50_ms": 2172.7,
+      "total_p50_ms": 2770.1,
+      "errors": 0
+    },
+    {
+      "model": "google/gemini-2.5-flash-lite",
+      "ttft_p50_ms": 2853.9,
+      "ttft_p95_ms": 3659.9,
+      "first_sentence_p50_ms": 2929.4,
+      "total_p50_ms": 3507.0,
+      "errors": 0
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "ttft_p50_ms": 2257.6,
+      "ttft_p95_ms": 2463.0,
+      "first_sentence_p50_ms": 2257.7,
+      "total_p50_ms": 2633.1,
+      "errors": 0
+    },
+    {
+      "model": "google/gemini-3.5-flash-lite",
+      "ttft_p50_ms": 3030.8,
+      "ttft_p95_ms": 3309.8,
+      "first_sentence_p50_ms": 3030.9,
+      "total_p50_ms": 3031.3,
+      "errors": 0
+    },
+    {
+      "model": "openai/gpt-4o-mini",
+      "ttft_p50_ms": 2346.3,
+      "ttft_p95_ms": 2602.1,
+      "first_sentence_p50_ms": 2409.7,
+      "total_p50_ms": 2735.7,
+      "errors": 0
+    }
+  ],
+  "with_tool_schemas_runs4": [
+    {
+      "model": "google/gemini-2.5-flash",
+      "ttft_p50_ms": NaN,
+      "ttft_p95_ms": NaN,
+      "first_sentence_p50_ms": NaN,
+      "total_p50_ms": NaN,
+      "errors": 1
+    },
+    {
+      "model": "google/gemini-2.5-flash-lite",
+      "ttft_p50_ms": NaN,
+      "ttft_p95_ms": NaN,
+      "first_sentence_p50_ms": NaN,
+      "total_p50_ms": NaN,
+      "errors": 0
+    },
+    {
+      "model": "google/gemini-3.1-flash-lite",
+      "ttft_p50_ms": 3254.1,
+      "ttft_p95_ms": 3677.9,
+      "first_sentence_p50_ms": 3290.0,
+      "total_p50_ms": 3562.8,
+      "errors": 0
+    },
+    {
+      "model": "google/gemini-3.5-flash-lite",
+      "ttft_p50_ms": 2650.9,
+      "ttft_p95_ms": 3407.9,
+      "first_sentence_p50_ms": 2675.3,
+      "total_p50_ms": 2875.4,
+      "errors": 0
+    },
+    {
+      "model": "google/gemini-3.8-flash",
+      "ttft_p50_ms": 3712.7,
+      "ttft_p95_ms": 3778.3,
+      "first_sentence_p50_ms": 3945.5,
+      "total_p50_ms": 3926.8,
+      "errors": 0
+    },
+    {
+      "model": "mistralai/ministral-3b-2512",
+      "ttft_p50_ms": 2716.9,
+      "ttft_p95_ms": 3717.9,
+      "first_sentence_p50_ms": 2771.7,
+      "total_p50_ms": 3572.5,
+      "errors": 0
+    }
+  ],
+  "spoken_round_ru_models_runs5": [
+    {
+      "model": "yandex/yandexgpt-5.1-pro",
+      "ttft_p50_ms": 1750.5,
+      "ttft_p95_ms": 2018.1,
+      "first_sentence_p50_ms": 1830.8,
+      "total_p50_ms": 1831.3,
+      "errors": 0
+    },
+    {
+      "model": "yandex/yandexgpt-5-lite",
+      "ttft_p50_ms": 1886.1,
+      "ttft_p95_ms": 2373.8,
+      "first_sentence_p50_ms": 1886.2,
+      "total_p50_ms": 1886.8,
+      "errors": 0
+    },
+    {
+      "model": "sber/gigachat-2-pro",
+      "ttft_p50_ms": 1877.2,
+      "ttft_p95_ms": 2244.0,
+      "first_sentence_p50_ms": 3420.7,
+      "total_p50_ms": 4442.8,
+      "errors": 0
+    },
+    {
+      "model": "google/gemini-2.5-flash",
+      "ttft_p50_ms": 2956.9,
+      "ttft_p95_ms": 3030.6,
+      "first_sentence_p50_ms": 2834.1,
+      "total_p50_ms": 2960.5,
+      "errors": 0
+    }
+  ],
+  "spoken_round_fastest_model_hunt_runs4": [
+    {
+      "model": "yandex/yandexgpt-5.1-pro",
+      "ttft_p50_ms": 1753.8,
+      "ttft_p95_ms": 2445.4,
+      "first_sentence_p50_ms": 1842.5,
+      "total_p50_ms": 1847.1,
+      "errors": 0
+    },
+    {
+      "model": "yandex/yandexgpt-5-pro",
+      "ttft_p50_ms": 1814.8,
+      "ttft_p95_ms": 1964.4,
+      "first_sentence_p50_ms": 1850.9,
+      "total_p50_ms": 1851.5,
+      "errors": 0
+    },
+    {
+      "model": "yandex/yandexgpt-5-lite",
+      "ttft_p50_ms": 1728.4,
+      "ttft_p95_ms": 4263.5,
+      "first_sentence_p50_ms": 2264.5,
+      "total_p50_ms": 2265.2,
+      "errors": 0
+    },
+    {
+      "model": "yandex/aliceai-llm",
+      "ttft_p50_ms": 1945.3,
+      "ttft_p95_ms": 2516.7,
+      "first_sentence_p50_ms": 2265.0,
+      "total_p50_ms": 3766.2,
+      "errors": 0
+    },
+    {
+      "model": "google/gemini-2.5-flash",
+      "ttft_p50_ms": 2037.8,
+      "ttft_p95_ms": 2130.5,
+      "first_sentence_p50_ms": 2659.0,
+      "total_p50_ms": 2631.9,
+      "errors": 0
+    },
+    {
+      "model": "qwen/qwen3.8-flash",
+      "ttft_p50_ms": NaN,
+      "ttft_p95_ms": NaN,
+      "first_sentence_p50_ms": NaN,
+      "total_p50_ms": NaN,
+      "errors": 0
+    },
+    {
+      "model": "minimax/minimax-m3.1-flash",
+      "ttft_p50_ms": NaN,
+      "ttft_p95_ms": NaN,
+      "first_sentence_p50_ms": NaN,
+      "total_p50_ms": NaN,
+      "errors": 0
+    },
+    {
+      "model": "z-ai/glm-5.3-flashx",
+      "ttft_p50_ms": NaN,
+      "ttft_p95_ms": NaN,
+      "first_sentence_p50_ms": NaN,
+      "total_p50_ms": NaN,
+      "errors": 0
+    },
+    {
+      "model": "stepfun/step-3.7-flash",
+      "ttft_p50_ms": NaN,
+      "ttft_p95_ms": NaN,
+      "first_sentence_p50_ms": NaN,
+      "total_p50_ms": NaN,
+      "errors": 0
+    }
+  ],
+  "decision": {
+    "spoken_round": "yandex/yandexgpt-5.1-pro (1.84s first sentence, fastest of 14 candidates)",
+    "tool_round": "google/gemini-2.5-flash (only model measured to emit structured mca_* calls reliably)",
+    "expected_cascade_ttfa": "Vosk ~0.2s + 1.84s first sentence + Piper ~0.25s ≈ 2.3s (was ~2.7-2.9s)",
+    "note": "gemini-2.5-flash on the tool-less spoken round emitted 'mca_save_facts(...)' as literal text; yandex models answered cleanly. Still above 1s: see speech-to-speech route (google_live)."
+  }
+}

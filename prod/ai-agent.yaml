@@ -37,11 +37,15 @@ downstream_mode: stream
 
 barge_in:
   enabled: true
-  initial_protection_ms: 400
-  min_ms: 250
-  energy_threshold: 1000
-  cooldown_ms: 500
-  post_tts_end_protection_ms: 250
+  # TALK_DETECT fires on line noise as well as on speech. With the old 400ms
+  # guard / threshold 1000 a caller who kept talking over the filler cancelled
+  # the whole prepared reply (engine discards the rest of the turn), which is
+  # what felt like "the agent thinks for 20 seconds".
+  initial_protection_ms: 900
+  min_ms: 400
+  energy_threshold: 2500
+  cooldown_ms: 700
+  post_tts_end_protection_ms: 400
 
 # Latency budget (target: STT-final → first TTS bytes ≤ 1.5s):
 #   local VOSK streaming STT + openai_llm (gpt-4.1-mini, streaming overlap)
@@ -59,15 +63,13 @@ streaming:
   low_watermark_ms: 80
   provider_grace_ms: 300
   pipeline_streaming_overlap: true
-  # Instant filler while the LLM is thinking — perceived latency ≈ 0 even
-  # when the first sentence takes >1s (tool-call turns especially).
-  # Keep phrases ULTRA short: AVA drains filler playback before starting the
-  # LLM stream (engine.py), so every extra word adds to total turn time.
-  pipeline_filler_enabled: true
-  pipeline_filler_phrases:
-    - "Да."
-    - "Секундочка."
-    - "Угу."
+  # Fillers are OFF on purpose. They are synthesised as a separate TTS request
+  # while the reply TTS starts, which on the local adapter collides
+  # ("cannot call recv while another coroutine is already running recv") and
+  # drops audio; worse, a caller who keeps speaking over "Секундочка" triggers
+  # barge-in and the engine throws the already generated answer away — dead air
+  # until the caller speaks again.
+  pipeline_filler_enabled: false
   logging_level: info
   diag_enable_taps: false
   diag_out_dir: /tmp/ai-engine-taps
@@ -96,7 +98,13 @@ provider_failure_prompt: sorry-youre-having-problems
 # pre-call tools and resolves zero in-call tools.
 contexts:
   mca:
-    pipeline: mca_hybrid
+    # Two interchangeable routes for the same agent. Selection is env-only so a
+    # deploy never needs a YAML edit:
+    #   (default)        pipeline mca_hybrid  — Vosk → Polza LLM → Piper, ~2.2-2.9s
+    #   MCA_VOICE_PROVIDER=google_live       — Gemini Live speech-to-speech, <1s
+    # Empty provider = cascaded pipeline (see providers.google_live below).
+    pipeline: ${MCA_VOICE_PIPELINE:-mca_hybrid}
+    provider: ${MCA_VOICE_PROVIDER:-}
     pre_call_tools:
       - mca_ensure_lead
     post_call_tools:
@@ -130,7 +138,9 @@ llm:
       mca_save_contact сразу после подтверждения по буквам.
     - Отвечай и задавай вопрос СРАЗУ, не дожидаясь вызовов инструментов:
       сначала реплика, инструменты — тем же ходом.
-    - Один вопрос за раз; когда данных достаточно — mca_qualify.
+    - Один вопрос за раз. Реплика — не более двух коротких предложений
+      (до 25 слов): это телефон, длинные монологи недопустимы.
+    - Когда данных достаточно — mca_qualify.
     - Нет уверенности / просят цену или менеджера — mca_transfer_to_manager.
 
     ЗАПРЕЩЕНО: цены, тарифы, сроки, техника, таможня, юруслуги — только
@@ -142,6 +152,19 @@ pipelines:
   #   LLM: openai_llm — openai/gpt-4.1-mini (fastest measured on Polza:
   #        ~1.0-1.5s to first sentence; streaming overlap starts TTS early).
   #   TTS: local_tts — Piper ru_RU-irina, co-located, ~0.4-0.6s per sentence.
+  # Cloud STT/TTS were tried on 2026-11-26 to improve Russian voice quality and
+  # reverted the same day: they made the agent several seconds slower per turn.
+  # Measured on the live Polza gateway (2026-11-26):
+  #   TTS  google/gemini-3.8-flash-tts  one short sentence -> 3.86s, then audio
+  #   TTS  openai/gpt-4o-mini-tts       2.88s, openai/tts-1 1.66s: the gateway
+  #        returns the whole clip as JSON+base64, so playback cannot start until
+  #        synthesis finishes (no streaming), unlike co-located Piper (~0.5s).
+  #   STT  openai_stt is a REST adapter: this engine feeds non-streaming STT
+  #        adapters in 160ms chunks, so one call produced 56 requests with
+  #        almost all-empty transcripts. Cloud STT needs utterance-level
+  #        batching before it can be used here.
+  # Quality is instead handled in the prompt/domain terms; restore cloud only
+  # together with streaming or utterance-batch support.
   mca_hybrid:
     stt: local_stt
     llm: openai_llm
@@ -154,8 +177,10 @@ pipelines:
       llm:
         temperature: 0.3
         # Short spoken replies only — caps tail latency of the sentence that
-        # triggers TTS and keeps tool-call turns from ballooning.
-        max_tokens: 160
+        # triggers TTS and keeps tool-call turns from ballooning. 160 allowed a
+        # 17-second monologue in production; ~40 words is the right ceiling for
+        # a phone turn.
+        max_tokens: 110
         # Tighten STT→LLM handoff (defaults 2.0s / 3 words / 12 chars). Only
         # short acks ("да") wait for this window; normal utterances start the
         # turn as soon as the STT final arrives.
@@ -182,18 +207,22 @@ pipelines:
         # runs in parallel; its calls execute right after the reply, so CRM
         # writes and manager handoff still happen every turn.
         speak_first: true
-        # Latency: the spoken round can use a different model via
-        # speak_first_model (it carries no tool schemas). Measured round-robin,
-        # 10 runs each, production prompt WITHOUT tools — first complete
-        # sentence p50/p95:
-        #   google/gemini-2.5-flash    1.84s / 2.36s   <-- tightest by far
-        #   openai/gpt-4o-mini         1.65s / 2.82s
-        #   mistral-small-3.2          1.87s / 6.09s
-        #   openai/gpt-4.1-mini        1.89s / 7.78s
-        # gemini-2.5-flash is therefore kept for BOTH rounds: fastest tail on the
-        # spoken round and the only model measured to emit structured mca_* tool
-        # calls reliably (6/6) on the tool round. No override: the provider
-        # default (chat_model) speaks.
+        # Latency: the spoken round uses a different model than the tool round
+        # via speak_first_model — it carries no tool schemas, so a model without
+        # function calling can speak while gemini keeps the mca_* tool round.
+        # Measured 2026-11-14 on the live gateway (bench/bench_prod_shape.py,
+        # production prompt, no tools, 4-5 runs each), first complete sentence p50:
+        #   yandex/yandexgpt-5.1-pro   1.84s   <-- here (fastest, clean RU text)
+        #   yandex/yandexgpt-5-pro     1.85s
+        #   yandex/yandexgpt-5-lite    2.26s
+        #   yandex/aliceai-llm         2.27s
+        #   google/gemini-2.5-flash    2.66s   (and it emitted a raw
+        #                                       "mca_save_facts(...)" call as TEXT)
+        #   qwen/qwen3.8-flash, minimax-m3.1-flash, glm-5.3-flashx,
+        #   step-3.7-flash             no spoken text at all — unusable
+        # chat_model stays google/gemini-2.5-flash: it is the model measured to
+        # emit structured mca_* tool calls reliably on the (non-spoken) tool round.
+        speak_first_model: yandex/yandexgpt-5.1-pro
         # Prompt size: only the last N conversation messages are resent each
         # turn (always cut on a user message so tool pairs stay intact).
         # Without this the transcript grows until the gateway needs many
@@ -253,6 +282,64 @@ providers:
     type: local
     ws_url: ${LOCAL_WS_URL:-ws://127.0.0.1:8765}
 
+  # ---- Gemini Live: speech-to-speech, the sub-second route ----------------
+  # One WebSocket hop: caller audio in → model audio out. No STT request, no
+  # text round-trip, no TTS request, no aggregation window. This is the same
+  # architecture (and the same latency class) as Pipecat's S2S services.
+  #
+  # Measured context: HTTP LLM path via Polza on 2026-11-14 (bench/
+  # bench_prod_shape.py, production prompt, spoken round without tool schemas):
+  # first spoken sentence p50 2.17–2.83 s for google/gemini-2.5-flash (two
+  # runs), 2.26–3.03 s for the other flash models, 1.83 s for the fastest
+  # Russian model (yandexgpt-5.1-pro). That alone exceeds a 1 s budget before
+  # Vosk (~200 ms) and Piper (~250 ms) are added, so ≤1 s is only reachable
+  # with a duplex audio model.
+  #
+  # Enable: GOOGLE_API_KEY in prod/.env + MCA_VOICE_PROVIDER=google_live.
+  # Native barge-in: Gemini 3.8 Live is full-duplex (hears the caller while it
+  # speaks); 2.5 native-audio relies on the engine's energy gating.
+  google_live:
+    type: full
+    enabled: true
+    capabilities:
+      - stt
+      - llm
+      - tts
+    continuous_input: true
+    api_key: ${GOOGLE_API_KEY:-}
+    # gemini-3.8-live opts into provider-owned full-duplex barge-in; keep the
+    # 2.5 native-audio model when full duplex is not wanted.
+    llm_model: ${GOOGLE_LIVE_MODEL:-gemini-2.5-flash-native-audio-latest}
+    llm_temperature: 0.4
+    # Short spoken turns: caps how long the model may talk past the answer.
+    llm_max_output_tokens: 512
+    llm_top_p: 0.9
+    llm_top_k: 20
+    tts_voice_name: ${GOOGLE_LIVE_VOICE:-Aoede}
+    response_modalities: audio
+    # Transcripts feed the mca_finish_call payload + admin UI call history.
+    enable_input_transcription: true
+    enable_output_transcription: true
+    greeting: >-
+      Добрый день! Это компания MCA, отдел грузоперевозок. Подскажите, что вам
+      нужно перевезти?
+    # Turn-taking: 350 ms of silence ends the caller's turn (engine default is
+    # 500 ms). Raise towards 500 if callers get cut off mid-sentence.
+    vad_silence_duration_ms: ${GOOGLE_LIVE_VAD_SILENCE_MS:-350}
+    vad_prefix_padding_ms: 20
+    vad_start_of_speech_sensitivity: START_SENSITIVITY_HIGH
+    vad_end_of_speech_sensitivity: END_SENSITIVITY_HIGH
+    # Telephony in: AudioSocket slin/µ-law 8 kHz. Provider in: PCM16 16 kHz.
+    # Provider out: PCM16 24 kHz, resampled to 8 kHz µ-law for Asterisk.
+    input_encoding: ulaw
+    input_sample_rate_hz: 8000
+    provider_input_encoding: linear16
+    provider_input_sample_rate_hz: 16000
+    output_encoding: linear16
+    output_sample_rate_hz: 24000
+    target_encoding: ulaw
+    target_sample_rate_hz: 8000
+
   # ---- Polza gateway (OpenAI-compatible, https://polza.ai/api/v1) ---------
   # Component keys MUST keep the canonical openai_<role> form: AVA registers
   # OpenAI pipeline adapters only under openai_stt/openai_llm/openai_tts
@@ -267,7 +354,10 @@ providers:
     enabled: true
     response_timeout_sec: 20
     stt_base_url: ${POLZA_STT_URL:-https://polza.ai/api/v1/audio/transcriptions}
-    stt_model: openai/whisper-large-v3-turbo
+    # Model id is used verbatim (the adapter keeps the provider default even
+    # though it contains a slash). GigaAM is RU-native and handles 8 kHz
+    # telephone audio better than Whisper on short utterances.
+    stt_model: ${POLZA_STT_MODEL:-ai-sage/gigaam-v3}
     type: openai
 
   openai_llm:
@@ -302,8 +392,10 @@ providers:
     enabled: true
     response_timeout_sec: 20
     tts_base_url: ${POLZA_TTS_URL:-https://polza.ai/api/v1/audio/speech}
+    # Gemini TTS in Russian: natural prosody and correct pronunciation of the
+    # MCA acronym. Polza returns JSON+base64, which the adapter decodes already.
     tts_model: google/gemini-3.8-flash-tts
-    voice: ${POLZA_TTS_VOICE:-alloy}
+    voice: ${POLZA_TTS_VOICE:-Kore}
     type: openai
 
   groq_llm:
