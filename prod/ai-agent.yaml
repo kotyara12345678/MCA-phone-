@@ -103,7 +103,10 @@ contexts:
     #   (default)        pipeline mca_hybrid  — Vosk → Polza LLM → Piper, ~2.2-2.9s
     #   MCA_VOICE_PROVIDER=google_live       — Gemini Live speech-to-speech, <1s
     # Empty provider = cascaded pipeline (see providers.google_live below).
-    pipeline: ${MCA_VOICE_PIPELINE:-mca_hybrid}
+    # NOTE: a non-empty context pipeline always wins over the context provider
+    # (engine logs "Context specifies pipeline - using modular pipeline"), so the
+    # deploy sets MCA_VOICE_PIPELINE empty whenever it switches on google_live.
+    pipeline: ${MCA_VOICE_PIPELINE:-}
     provider: ${MCA_VOICE_PROVIDER:-}
     pre_call_tools:
       - mca_ensure_lead

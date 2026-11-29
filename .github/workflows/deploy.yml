@@ -177,13 +177,18 @@ jobs:
                    "https://generativelanguage.googleapis.com/v1beta/models?key=$GOOGLE_API_KEY"; then
                 set_env GOOGLE_LIVE_MODEL gemini-3.8-live
                 set_env MCA_VOICE_PROVIDER google_live
-                echo 'google reachable -> MCA_VOICE_PROVIDER=google_live'
+                # The context pipeline overrides a monolithic provider in the
+                # engine, so it must be cleared for Gemini Live to be used.
+                set_env MCA_VOICE_PIPELINE ""
+                echo 'google reachable -> MCA_VOICE_PROVIDER=google_live (pipeline off)'
               else
                 set_env MCA_VOICE_PROVIDER ""
+                set_env MCA_VOICE_PIPELINE mca_hybrid
                 echo 'WARN google unreachable from this host -> cascaded pipeline'
               fi
             else
               set_env MCA_VOICE_PROVIDER ""
+              set_env MCA_VOICE_PIPELINE mca_hybrid
               echo 'WARN GOOGLE_API_KEY secret is empty -> cascaded pipeline'
             fi
 
