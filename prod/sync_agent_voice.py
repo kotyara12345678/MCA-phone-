@@ -16,12 +16,32 @@ import sqlite3
 import sys
 
 DB_DEFAULT = "prod/data/operator/agents.db"
+ENV_DEFAULT = "prod/.env"
+
+
+def read_env_file(path: str) -> dict:
+    """Minimal KEY=VALUE reader (quotes stripped, no interpolation)."""
+    values = {}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, _, val = line.partition("=")
+                values[key.strip()] = val.strip().strip("'\"")
+    except OSError:
+        pass
+    return values
 
 
 def main() -> int:
     db_path = os.getenv("AGENTS_DB_PATH") or DB_DEFAULT
-    provider = (os.getenv("MCA_VOICE_PROVIDER") or "").strip()
-    pipeline = (os.getenv("MCA_VOICE_PIPELINE") or "").strip()
+    # The deploy writes the voice route into prod/.env, not into its own shell
+    # environment, so read that file and let an explicit env var win.
+    file_env = read_env_file(os.getenv("MCA_VOICE_ENV_FILE") or ENV_DEFAULT)
+    provider = (os.getenv("MCA_VOICE_PROVIDER") or file_env.get("MCA_VOICE_PROVIDER", "")).strip()
+    pipeline = (os.getenv("MCA_VOICE_PIPELINE") or file_env.get("MCA_VOICE_PIPELINE", "")).strip()
 
     if not os.path.exists(db_path):
         print(f"agents.db absent ({db_path}) -> YAML routing stays in effect")
