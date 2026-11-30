@@ -161,6 +161,16 @@ jobs:
             set_env LOCAL_TTS_MODEL_PATH /app/models/tts/ru_RU-irina-medium/ru_RU-irina-medium.onnx
             set_env LOCAL_TTS_PHRASE_CACHE_ENABLED true
 
+            echo '== voice lead email to managers =='
+            # As soon as a voice lead is qualified or handed off, the API queues
+            # the manager card; SEND_MANAGER_CARD is the delivery switch and
+            # MANAGER_CARD_RECIPIENT is the whole team (comma-separated, one
+            # outbox row and hourly ceiling per address).
+            set_env EMAIL_MODE auto
+            set_env EMAIL_AUTO_SEND true
+            set_env SEND_MANAGER_CARD true
+            set_env MANAGER_CARD_RECIPIENT "savva.toch@gmail.com,Parkin@mca-log.com"
+
             echo '== Gemini Live speech-to-speech route =='
             # Key lives in the CI secret, never in the repo. The route is only
             # switched on when this host can actually reach Google: from some
