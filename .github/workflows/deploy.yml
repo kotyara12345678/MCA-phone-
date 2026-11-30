@@ -231,6 +231,13 @@ jobs:
               exit 1
             fi
 
+            echo '== sync Agent routing (agents.db) with the voice env =='
+            # After the v7.4 migration the engine routes from agents.db, so the
+            # YAML context and its pipeline/provider keys are ignored: a legacy
+            # extra_json.pipeline keeps forcing the cascade even when the env
+            # selects Gemini Live. Make the Agent row follow MCA_VOICE_*.
+            python3 prod/sync_agent_voice.py || echo 'WARN agents.db sync skipped'
+
             echo '== verify Silero TTS =='
             # Silero needs torch in the image. If it cannot load (missing deps,
             # model download blocked), the server would answer with silence, so
