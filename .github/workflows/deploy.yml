@@ -248,6 +248,35 @@ jobs:
             # selects Gemini Live. Make the Agent row follow MCA_VOICE_*.
             python3 prod/sync_agent_voice.py || echo 'WARN agents.db sync skipped'
 
+            echo '== verify the voice prompt the engine will actually use =='
+            # The engine prefers a non-empty agents.prompt over llm.prompt, so a
+            # stale row would silently keep the old script live. Fail the deploy
+            # instead of shipping an agent that still asks the wrong questions.
+            docker compose -f prod/docker-compose.yml exec -T ai_engine python3 - <<'VOICECHECK' || { echo 'FATAL: voice prompt is not live'; exit 1; }
+            import sqlite3, sys, yaml
+            cfg = yaml.safe_load(open('/app/config/ai-agent.yaml'))
+            prompt = (cfg['llm'].get('prompt') or '')
+            greet = (cfg['llm'].get('initial_greeting') or '')
+            need = ['ТОЛЬКО КОММЕРЧЕСКИЕ ГРУЗЫ', 'стиральную машину',
+                    'нужно ли таможенное оформление', 'ТЕЛЕФОН НЕ СПРАШИВАЙ']
+            missing = [n for n in need if n not in prompt]
+            if missing:
+                print('MISSING rules in llm.prompt:', missing)
+                sys.exit(1)
+            if 'как к вам обращаться' not in greet:
+                print('MISSING name question in llm.initial_greeting')
+                sys.exit(1)
+            rows = sqlite3.connect('/app/data/operator/agents.db').execute(
+                'select slug, prompt, greeting from agents').fetchall()
+            forced = [s for s, p, _ in rows if (p or '').strip()]
+            print('llm.prompt chars:', len(prompt), 'greeting asks name: True')
+            print('agents.db rows:', [(s, len(p or ''), len(g or '')) for s, p, g in rows])
+            if forced:
+                print('agents.db prompt overrides llm.prompt for:', forced)
+                sys.exit(1)
+            print('voice prompt live from llm.prompt (no agents.db override)')
+            VOICECHECK
+
             echo '== verify Silero TTS =='
             # Silero needs torch in the image. If it cannot load (missing deps,
             # model download blocked), the server would answer with silence, so
