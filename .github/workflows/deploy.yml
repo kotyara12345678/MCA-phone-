@@ -259,6 +259,8 @@ jobs:
             greet = (cfg['llm'].get('initial_greeting') or '')
             need = ['ТОЛЬКО КОММЕРЧЕСКИЕ ГРУЗЫ', 'стиральную машину',
                     'нужно ли таможенное оформление',
+                    'ТАМОЖНЯ — ОБЯЗАТЕЛЬНЫЙ ВОПРОС',
+                    'needs_customs_clearance',
                     'КОНТАКТНЫЕ ДАННЫЕ НЕ СОБИРАЙ',
                     'В конце разговора тоже не спрашивай']
             missing = [n for n in need if n not in prompt]
