@@ -257,7 +257,10 @@ jobs:
             cfg = yaml.safe_load(open('/app/config/ai-agent.yaml'))
             prompt = (cfg['llm'].get('prompt') or '')
             greet = (cfg['llm'].get('initial_greeting') or '')
-            need = ['ТОЛЬКО КОММЕРЧЕСКИЕ ГРУЗЫ', 'стиральную машину',
+            need = ['ТОЛЬКО КРУПНАЯ КОММЕРЧЕСКАЯ ЛОГИСТИКА',
+                    'стиральную машину',
+                    'товары народного потребления',
+                    'мелкой доставкой',
                     'нужно ли таможенное оформление',
                     'ТАМОЖНЯ — ОБЯЗАТЕЛЬНЫЙ ВОПРОС',
                     'needs_customs_clearance',
@@ -312,6 +315,21 @@ jobs:
                 docker compose -f prod/docker-compose.yml up -d --force-recreate mca-mail ai_engine local_ai_server
               fi
             fi
+
+            echo '== verify voice lead email pipeline =='
+            # A voice lead reaches the managers only through the MCA-Mail
+            # outbox: handoff/finish-call queue one manager card per recipient
+            # and the outbox worker does the SMTP send. Print the switches
+            # (never their values) and the most recent cards, so a broken
+            # mailer is visible in the deploy log instead of surfacing only
+            # when a caller asks why nobody called back.
+            grep -E '^(APP_ENV|MAIL_PROVIDER|EMAIL_MODE|EMAIL_AUTO_SEND|SEND_MANAGER_CARD|MANAGER_CARD_RECIPIENT)=' prod/.env || true
+            for key in MAIL_SMTP_HOST MAIL_SMTP_PORT MAIL_FROM_ADDRESS MAIL_USERNAME MAIL_PASSWORD; do
+              if grep -qE "^${key}=.+" prod/.env; then echo "$key: set"; else echo "WARN $key is not set"; fi
+            done
+            docker compose -f prod/docker-compose.yml exec -T postgres psql -U mca -d mca_mail -c \
+              "select created_at::timestamp(0) as created, status, recipient, coalesce(left(last_error, 100), '') as last_error from mailbox_outbox where message_type = 'manager_card' order by created_at desc limit 8;" \
+              || echo 'WARN manager card outbox query failed'
 
             echo '== status =='
             docker compose -f prod/docker-compose.yml ps
