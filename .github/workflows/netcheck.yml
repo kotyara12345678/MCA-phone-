@@ -1,0 +1,33 @@
+name: Net check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  netcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MCA_PROXY_URL: ${{ secrets.MCA_PROXY_URL }}
+      GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+    steps:
+      - name: Network diagnostics over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          password: ${{ secrets.SERVER_PASSWORD }}
+          port: ${{ secrets.SERVER_PORT }}
+          envs: MCA_PROXY_URL,GOOGLE_API_KEY
+          script: |
+            set +e
+            echo "== host =="; hostname; uptime
+            echo "== addr =="; ip -4 -o addr show | grep -v ' lo ' | head
+            echo "== routes =="; ip route | head
+            echo "== wg peers (no keys) =="; (wg show 2>/dev/null || awg show 2>/dev/null) | grep -E 'interface|endpoint|latest handshake|allowed ips' | head -12
+            echo "== proxy var =="; if [ -n "$MCA_PROXY_URL" ]; then echo "MCA_PROXY_URL is set (len=${#MCA_PROXY_URL})"; echo "host part: $(echo "$MCA_PROXY_URL" | sed -E 's#//[^@]*@#//***@#')"; else echo "MCA_PROXY_URL is empty"; fi
+            echo "== direct google =="; curl -s -o /dev/null -w 'direct:%{http_code} time=%{time_total}\n' -m 15 https://generativelanguage.googleapis.com/
+            echo "== via proxy google =="; if [ -n "$MCA_PROXY_URL" ]; then curl -s -o /dev/null -w 'proxy:%{http_code} time=%{time_total}\n' -m 20 -x "$MCA_PROXY_URL" https://generativelanguage.googleapis.com/; else echo 'proxy: skipped'; fi
+            echo "== key probe =="; if [ -n "$GOOGLE_API_KEY" ]; then curl -sf -m 15 -o /dev/null "https://generativelanguage.googleapis.com/v1beta/models?key=$GOOGLE_API_KEY" && echo 'models: ok' || echo 'models: failed'; fi
+            echo "== containers =="; docker ps --format '{{.Names}} {{.Status}}' | head -12
+            echo "== provider env =="; grep -E '^(MCA_VOICE_PROVIDER|MCA_VOICE_PIPELINE|MCA_VOICE_PROXY)=' /srv/mca/MCA-phone/prod/.env 2>/dev/null | sed -e 's#\(MCA_VOICE_PROXY=\).*#\1<redacted>#'
