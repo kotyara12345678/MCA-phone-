@@ -756,6 +756,9 @@ tools:
           - менеджер организации
           - консультант
         description: Менеджер MCA (логистика)
+        # Явный флаг: это живой оператор для live_agent_transfer. Без него
+        # инструмент находит 6000 только когда модель передаёт target.
+        live_agent: true
         dial_string: SIP/6000
         mode: warm
         name: Менеджер MCA

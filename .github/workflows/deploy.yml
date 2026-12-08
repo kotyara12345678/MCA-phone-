@@ -331,6 +331,84 @@ jobs:
               "select created_at::timestamp(0) as created, status, recipient, coalesce(left(last_error, 100), '') as last_error from mailbox_outbox where message_type = 'manager_card' order by created_at desc limit 8;" \
               || echo 'WARN manager card outbox query failed'
 
+            echo '== verify live operator handoff (live_agent_transfer -> SIP/6000) =='
+            # The lead email is not the same thing as a live operator. The caller
+            # is offered a transfer at the end of the call, so the agent must be
+            # able to reach a real person on extension 6000 right now:
+            #   - config: the tool is enabled for the mca context and 6000 is a
+            #     transfer-enabled endpoint with a dial string (fatal if not);
+            #   - telephony: ARI reports the PJSIP endpoint 6000 and its state
+            #     (warn only: a manager may be away from the desk).
+            docker compose -f prod/docker-compose.yml exec -T ai_engine python3 - <<'HANDOFFCHECK' || { echo 'FATAL: live operator handoff is not configured'; exit 1; }
+            import base64, json, os, sys, urllib.error, urllib.request, yaml
+            cfg = yaml.safe_load(open('/app/config/ai-agent.yaml'))
+            ctx = (cfg.get('contexts') or {}).get('mca') or {}
+            tools_list = [str(t) for t in (ctx.get('tools') or [])]
+            internal = (((cfg.get('tools') or {}).get('extensions') or {}).get('internal') or {})
+            ext = internal.get('6000') or {}
+            transfer_cfg = (cfg.get('tools') or {}).get('transfer') or {}
+            errors, warnings = [], []
+            if 'live_agent_transfer' not in tools_list:
+                errors.append('contexts.mca.tools is missing live_agent_transfer')
+            if not ext:
+                errors.append("tools.extensions.internal['6000'] is missing")
+            else:
+                if ext.get('transfer') is False:
+                    errors.append('extension 6000 is configured with transfer: false')
+                if not str(ext.get('dial_string') or '').strip():
+                    errors.append('extension 6000 has no dial_string')
+                if not ext.get('live_agent'):
+                    warnings.append('extension 6000 has no live_agent flag: a call without target will not resolve')
+            if transfer_cfg.get('defer_until_playback_complete') is not True:
+                warnings.append('tools.transfer.defer_until_playback_complete is not true: the caller may be cut mid-sentence')
+            print('mca context tools:', tools_list)
+            print('live agents:', {k: (v or {}).get('name') for k, v in internal.items() if isinstance(v, dict)})
+            print('extension 6000:', {'name': ext.get('name'), 'dial_string': ext.get('dial_string'),
+                                       'mode': ext.get('mode'), 'live_agent': ext.get('live_agent')})
+            host = os.getenv('ASTERISK_HOST') or '127.0.0.1'
+            port = os.getenv('ASTERISK_ARI_PORT') or '8088'
+            scheme = os.getenv('ASTERISK_ARI_SCHEME') or 'http'
+            user = os.getenv('ASTERISK_ARI_USERNAME') or os.getenv('ARI_USERNAME')
+            password = os.getenv('ASTERISK_ARI_PASSWORD') or os.getenv('ARI_PASSWORD')
+            if not (user and password):
+                warnings.append('ARI credentials are not set in the engine env: cannot probe extension 6000')
+            else:
+                token = base64.b64encode(f'{user}:{password}'.encode()).decode()
+                def ari(path):
+                    req = urllib.request.Request(f'{scheme}://{host}:{port}/ari{path}')
+                    req.add_header('Authorization', 'Basic ' + token)
+                    with urllib.request.urlopen(req, timeout=10) as resp:
+                        return json.load(resp)
+                try:
+                    ep = ari('/endpoints/PJSIP/6000')
+                    print('ARI PJSIP/6000: state =', ep.get('state'), 'resource =', ep.get('resource'))
+                    if str(ep.get('state') or '') not in ('online', 'busy', 'ringing', 'inuse'):
+                        warnings.append('extension 6000 state is not online: a transfer may not be answered')
+                except urllib.error.HTTPError as exc:
+                    warnings.append(f'ARI /endpoints/PJSIP/6000 returned HTTP {exc.code} (extension 6000 is not a PJSIP endpoint on this Asterisk)')
+                    try:
+                        seen = [e.get('resource') for e in ari('/endpoints') if str(e.get('resource')) == '6000']
+                        print('ARI endpoints containing 6000:', seen or 'none')
+                    except Exception as exc2:
+                        print('ARI endpoint listing failed:', exc2)
+                except Exception as exc:
+                    warnings.append(f'ARI probe failed: {exc}')
+            for w in warnings:
+                print('WARN', w)
+            for e in errors:
+                print('FATAL', e)
+            if errors:
+                sys.exit(1)
+            print('live operator handoff configured (live_agent_transfer -> SIP/6000)')
+            HANDOFFCHECK
+
+            echo '-- dialplan 6000@from-internal (what a transfer actually dials) --'
+            if command -v asterisk >/dev/null 2>&1; then
+              asterisk -rx 'dialplan show 6000@from-internal' 2>&1 | head -25 || true
+            else
+              echo 'WARN asterisk CLI not found on the host: dialplan for 6000 not shown'
+            fi
+
             echo '== status =='
             docker compose -f prod/docker-compose.yml ps
             df -h / | tail -1
